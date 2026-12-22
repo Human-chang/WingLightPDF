@@ -16,6 +16,9 @@ import datetime
 from typing import List, Tuple, Optional, Dict, Any
 import fitz  # PyMuPDF
 
+# 圈選截圖時線條最細畫幾個像素（見 render_clip_high_dpi）
+CLIP_MIN_LINE_PX = 1.5
+
 
 def get_system_cjk_font_path() -> Optional[str]:
     """取得 Windows 系統內建的繁體中文字型路徑（優先微軟正黑體，次選標楷體/新細明體）"""
@@ -509,7 +512,15 @@ class PDFEngine:
         page = self.doc[page_index]
         scale = dpi / 72.0
         mat = fitz.Matrix(scale, scale)
-        pix = page.get_pixmap(matrix=mat, clip=pdf_rect, alpha=False)
+        # CAD 圖面常有 0.03～0.15 pt 的細線，300 DPI 只有零點幾個像素寬，
+        # 反鋸齒後變成很淡的灰色，看起來像被修掉。截圖時線條至少畫 1.5 像素寬
+        # （0.5 pt 以上的線和文字不受影響），畫完還原，畫面顯示照舊。
+        old_min_width = fitz.TOOLS.show_aa_level().get("graphics_min_line_width", 0.0)
+        fitz.TOOLS.set_graphics_min_line_width(CLIP_MIN_LINE_PX)
+        try:
+            pix = page.get_pixmap(matrix=mat, clip=pdf_rect, alpha=False)
+        finally:
+            fitz.TOOLS.set_graphics_min_line_width(old_min_width)
 
         if not transparent_bg and not enhance_lines:
             return pix.tobytes("png")
